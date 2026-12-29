@@ -4,6 +4,7 @@ namespace App\Services\User;
 
 use App\Models\User;
 use App\Services\Audit\ActivityLogService;
+use App\Services\Branch\BranchScopeService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -12,11 +13,21 @@ use Illuminate\Validation\ValidationException;
 
 class UserService
 {
-    public function __construct(private readonly ActivityLogService $audit) {}
+    public function __construct(
+        private readonly ActivityLogService $audit,
+        private readonly BranchScopeService $branchScope,
+    ) {}
 
-    public function list(array $filters): LengthAwarePaginator
+    public function list(array $filters, ?User $actor = null): LengthAwarePaginator
     {
         $query = User::query()->with(['roles', 'branch']);
+
+        if ($actor) {
+            $scopedBranchId = $this->branchScope->accessibleUserBranchId($actor);
+            if ($scopedBranchId) {
+                $query->where('branch_id', $scopedBranchId);
+            }
+        }
 
         if (! empty($filters['search'])) {
             $s = $filters['search'];
@@ -31,6 +42,17 @@ class UserService
         if (! empty($filters['branch_id'])) $query->where('branch_id', $filters['branch_id']);
 
         return $query->latest()->paginate(min((int) ($filters['per_page'] ?? 15), 100));
+    }
+
+    public function findForActor(User $user, ?User $actor = null): User
+    {
+        if ($actor) {
+            $scopedBranchId = $this->branchScope->accessibleUserBranchId($actor);
+            if ($scopedBranchId && $user->branch_id !== $scopedBranchId) {
+                abort(403, 'Forbidden.');
+            }
+        }
+        return $user;
     }
 
     public function create(array $data, Request $request): User
@@ -56,6 +78,7 @@ class UserService
     public function update(User $user, array $data, Request $request): User
     {
         return DB::transaction(function () use ($user, $data, $request) {
+            $this->findForActor($user, $request->user());
             $old = $this->safe($user);
             $payload = collect($data)->only(['name','email','username','phone','branch_id','status'])->toArray();
             if (! empty($data['password'])) $payload['password'] = $data['password'];
@@ -70,6 +93,7 @@ class UserService
 
     public function setStatus(User $user, string $status, Request $request): User
     {
+        $this->findForActor($user, $request->user());
         $old = $this->safe($user);
         $user->update(['status' => $status]);
         $this->audit->log($request->user()?->id, 'users.status_update', 'users', $user, $old, $this->safe($user), $request);
@@ -78,6 +102,7 @@ class UserService
 
     public function resetPassword(User $user, string $password, Request $request): void
     {
+        $this->findForActor($user, $request->user());
         $user->update(['password' => $password]);
         $this->audit->log($request->user()?->id, 'users.password_reset', 'users', $user, null, null, $request);
     }

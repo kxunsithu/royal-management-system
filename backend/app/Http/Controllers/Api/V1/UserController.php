@@ -19,7 +19,7 @@ class UserController extends Controller
 
     public function index(Request $request)
     {
-        $paginator = $this->users->list($request->only(['search', 'status', 'branch_id', 'per_page']));
+        $paginator = $this->users->list($request->only(['search', 'status', 'branch_id', 'per_page']), $request->user());
         $paginator->setCollection($paginator->getCollection()->map(fn ($u) => (new UserResource($u))->toArray($request)));
         return ApiResponse::success($paginator, 'Users retrieved successfully.');
     }
@@ -30,8 +30,9 @@ class UserController extends Controller
         return ApiResponse::success(new UserResource($user), 'User created successfully.', 201);
     }
 
-    public function show(User $user)
+    public function show(Request $request, User $user)
     {
+        $user = $this->users->findForActor($user, $request->user());
         return ApiResponse::success(new UserResource($user->load(['roles', 'branch'])), 'User retrieved successfully.');
     }
 

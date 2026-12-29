@@ -1,58 +1,57 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Royal Management System — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Backend-only Laravel 13 / PHP 8.3+ / MySQL 8+ REST API (`/api/v1`) with Sanctum authentication, dynamic `module.action` RBAC, branch-level data scoping, audit logging, Reverb-ready private broadcast channels, and OpenAPI 3.1 documentation.
 
-## About Laravel
+## Setup
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```sh
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate:fresh --seed
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+One-time bootstrap: `GET /api/v1/setup/status`, then `POST /api/v1/setup/initial` (creates business, first branch, and admin). Log in via `POST /api/v1/auth/login` and pass the Sanctum token as `Authorization: Bearer <token>`.
 
-## Contributing
+## Authorization model
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- No hardcoded roles or role-name checks. Endpoints are protected by `permission:<module.action>` middleware resolved through `PermissionService` (active user → user allow/deny override → role permissions).
+- Branch scope is resolved by `BranchScopeService::accessibleModuleBranchId($user, $module)`: holding `<module>.view_all` grants all branches; otherwise the actor is restricted to their own branch (cross-branch reads/writes return `403`).
+- Permissions are data seeded by `Database\Seeders\RbacSeeder` and manageable through `/api/v1/permissions`, `/api/v1/roles`, and `/api/v1/users/{user}/permissions`.
+- Unauthenticated requests to protected endpoints return `401`; unauthorized requests return `403`.
 
-## Code of Conduct
+## Response envelope
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```json
+{ "success": true, "message": "...", "data": {}, "meta": {}, "links": {} }
+```
+Errors: `{ "success": false, "message": "...", "errors": {} }` (422 includes field errors).
 
-## Security Vulnerabilities
+## Modules
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+`health`, `setup`, `auth` (+ personal access token listing/revocation), `dashboard`, `attendances` (check-in/check-out, leave/absent records, dynamic branch/own scope), `business-settings`, `branches`, `users`, `roles`, `permissions`, `customers` (+ addresses), `parcels` (+ status histories), `shipments` (+ parcel assignment/lifecycle), `deliveries` (+ assignments/duty sessions), `delivery-tracking-sessions`, `staff-locations`, `tracking-settings`, `payments`, `expenses`, `cash-closings`, `reports` (overview, branches, finance, employees, attendance, location-activity + CSV export), `activity-logs` (branch-scoped audit trail), `notifications` (database alerts, read/manage APIs, event catalog), `notification-settings` (dynamic global/branch event toggles and channels).
 
-## License
+## OpenAPI / Swagger
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- Generated OpenAPI 3.1 specification: `public/openapi.json` (96 paths, 151 operations, bearerAuth security scheme, dynamic permissions in `x-required-permission`, FormRequest-derived request schemas).
+- Regenerate after route/validation changes: `php artisan api:openapi` (optional `--output=`).
+- Static Swagger UI viewer: `/api-docs/index.html` (loads Swagger UI assets from CDN; set `localStorage.setItem('rms_api_token', '<token>')` to authorize requests).
+
+## Hardening
+
+- All `/api/v1` routes have `throttle:api` (120 requests/minute per authenticated user or IP; `429` JSON response).
+- CORS configured in `config/cors.php` from `CORS_ALLOWED_ORIGINS`.
+- All mutation endpoints log to `activity_logs` (with `branch_id` for branch-scoped audit queries) via `ActivityLogService`.
+- Broadcasting uses Reverb-ready private channels with `BROADCAST_CONNECTION=log` until `laravel/reverb` is installed.
+- Notifications & alerts: `notification_events` (seeded catalog of duty/delivery/attendance/finance status changes), `notification_settings` (global + per-branch overrides for enabled events and `database`/`broadcast` channels), database `notifications` for dynamic-permission recipients (branch-scoped + `view_all`, actor and assigned/target users), and `OperationalAlert` broadcast events on `user.{id}` / `branch.{id}` private channels. APIs: `GET /notifications`, `/notifications/unread-count`, `/notifications/events`, `/notifications/{id}`, `POST /notifications/{id}/read`, `/notifications/read-all`, `DELETE /notifications/{id}`, `GET /notification-settings`, `/notification-settings/effective`, `PUT /notification-settings`.
+- `GET /api/v1/health` (and `/`) verifies database and cache connectivity and returns `503` when degraded.
+- Scheduled maintenance: `php artisan rms:prune-expired-data` (daily at 02:00) removes expired Sanctum tokens and staff location history older than the dynamic `history_retention_days` settings (per-branch overrides supported; `--days=` overrides retention). Every run is recorded in `activity_logs`.
+- API responses include `X-Request-Id`, `X-API-Version: v1`, `Cache-Control: no-store, private`, and `X-Content-Type-Options: nosniff`. Authenticated `POST`/`PUT`/`PATCH`/`DELETE` requests may pass an optional `Idempotency-Key` (1–128 chars) to safely retry mutations: successful responses are cached for 24 hours and replayed with `X-Idempotent-Replay: true`; invalid keys return `400`, concurrent identical requests return `409`.
+- Deployment checks & backups: `php artisan rms:preflight [--json]`, `php artisan rms:backup [--filename=]`, `php artisan rms:restore <filename> --force` (MySQL via `mysqldump`/`mysql`, configurable in `config/backup.php`). See `docs/deployment-checklist.md`.
+
+## Tests
+
+```sh
+php artisan test
+```

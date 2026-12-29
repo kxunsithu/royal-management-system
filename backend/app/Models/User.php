@@ -45,6 +45,11 @@ class User extends Authenticatable
         return $this->belongsTo(Branch::class);
     }
 
+    public function notifications(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(Notification::class, 'notifiable')->latest();
+    }
+
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'user_roles')->withTimestamps();
@@ -55,5 +60,20 @@ class User extends Authenticatable
         return $this->belongsToMany(Permission::class, 'user_permissions')
             ->withPivot('effect')
             ->withTimestamps();
+    }
+
+    public function dutySessions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DutySession::class);
+    }
+
+    public function staffLocations(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(StaffLocation::class);
+    }
+
+    public function deliveryTrackingSessions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DeliveryTrackingSession::class);
     }
 }

@@ -337,11 +337,68 @@ financial_transactions
 - metadata JSON NULLABLE
 - created_at, updated_at
 
+## Attendance
+
+attendances
+- PK id
+- FK user_id -> users.id
+- FK branch_id -> branches.id
+- FK duty_session_id NULLABLE -> duty_sessions.id
+- work_date DATE
+- status (present/late/half_day/leave/absent)
+- checked_in_at NULLABLE
+- checked_out_at NULLABLE
+- check_in_lat/check_in_lng NULLABLE
+- check_out_lat/check_out_lng NULLABLE
+- worked_minutes NULLABLE
+- FK created_by NULLABLE -> users.id
+- FK updated_by NULLABLE -> users.id
+- notes NULLABLE
+- created_at, updated_at
+- UQ (user_id, work_date)
+- IDX (branch_id, work_date)
+- IDX (status, work_date)
+
+## Notifications & alerts
+
+notification_events (seeded catalog of alertable status changes)
+- PK id
+- UQ key (e.g. duty.start, deliveries.assign, attendance.check_in, payments.status)
+- module
+- action
+- label
+- recipient_permission (dynamic module.action permission)
+- notify_actor bool
+- notify_target bool
+- created_at, updated_at
+
+notification_settings
+- PK id
+- FK branch_id NULLABLE UQ -> branches.id (null = global default)
+- enabled_events JSON NULLABLE (event_key => bool; branch overrides global)
+- channels JSON NULLABLE (database/broadcast => bool)
+- FK created_by NULLABLE -> users.id
+- FK updated_by NULLABLE -> users.id
+- created_at, updated_at
+
+notifications (Laravel database notifications)
+- PK id
+- type
+- notifiable_type / notifiable_id (polymorphic -> users.id)
+- FK branch_id NULLABLE -> branches.id
+- event_key NULLABLE IDX
+- data JSON (event_key, title, module, action, branch_id, actor_id, record_type, record_id, occurred_at, attributes)
+- read_at NULLABLE
+- created_at, updated_at
+- IDX (notifiable_type, notifiable_id, read_at)
+- IDX (branch_id, created_at)
+
 ## Audit
 
 activity_logs
 - PK id
 - FK user_id NULLABLE -> users.id
+- FK branch_id NULLABLE -> branches.id
 - action
 - module
 - record_type NULLABLE
@@ -355,6 +412,7 @@ activity_logs
 - IDX (module, action)
 - IDX (record_type, record_id)
 - IDX (user_id, occurred_at)
+- IDX (branch_id, occurred_at)
 
 ## Relationships (summary)
 
@@ -376,6 +434,9 @@ activity_logs
 - delivery_tracking_sessions 1..* staff_locations
 - deliveries 1..* delivery_tracking_sessions (only one active at a time, enforced)
 - payments/expenses/cash_closings -> financial_transactions (traceable records)
+- notification_settings 0..1 per branch (or global when branch_id is null)
+- users 1..* notifications (polymorphic notifiable); notifications 0..* branch-scoped alerts
+- activity_logs -> AlertDispatcher -> notification_events + notification_settings -> notifications / OperationalAlert broadcasts
 
 ## MySQL-specific enforcement notes
 

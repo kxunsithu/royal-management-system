@@ -1,7 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\HealthController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', [HealthController::class, 'index']);
